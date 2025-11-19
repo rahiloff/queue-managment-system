@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Queue Admin Dashboard</title>
+  <style>
+    :root{--bg:#071029;--card:#0b1a2b;--muted:#9fb0c7;--accent:#06b6d4;--button:#06b6d4}
+    body{margin:0;font-family:Inter,system-ui,Segoe UI,Roboto,Arial;background:var(--bg);color:#e6eef8}
+    header{background:linear-gradient(180deg,#071226,#041026);padding:18px 22px;display:flex;align-items:center;gap:14px}
+    header img{height:44px;border-radius:8px;object-fit:cover}
+    .container{max-width:980px;margin:26px auto;padding:20px;background:transparent}
+    h1{margin:0 0 12px 0;font-size:22px}
+    .grid{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-bottom:12px}
+    .card{background:var(--card);padding:16px;border-radius:10px;box-shadow:0 6px 20px rgba(2,6,23,.6)}
+    .muted{color:var(--muted);font-size:13px}
+    .big{font-size:36px;color:var(--accent);font-weight:700}
+    .controls{display:flex;gap:10px;flex-wrap:wrap;margin:12px 0;align-items:center}
+    button{background:var(--button);color:#021025;border:0;padding:10px 14px;border-radius:8px;font-weight:700;cursor:pointer}
+    button.secondary{background:#2b3b49;color:#e6eef8}
+    .tokens-table{width:100%;border-collapse:collapse;margin-top:10px}
+    th,td{padding:10px;border-bottom:1px solid rgba(255,255,255,.03);text-align:left}
+    .row{display:flex;align-items:center;gap:8px}
+    input[type=number]{padding:8px;border-radius:8px;border:1px solid rgba(255,255,255,.04);background:transparent;color:inherit}
+    .small{font-size:14px;padding:6px 10px}
+    @media(max-width:720px){ .grid{grid-template-columns:1fr} .big{font-size:28px} header{padding:12px} }
+  </style>
+</head>
+<body>
+  <header>
+    <img src="sandbox:/mnt/data/227452c1-a231-41ea-a13d-8b495424b85b.png" alt="logo" />
+    <div>
+      <div style="font-weight:800">Queue Admin Dashboard</div>
+      <div class="muted">Manage tokens — call next, skip, complete, reset</div>
+    </div>
+  </header>
+
+  <div class="container">
+    <h1>Controls</h1>
+
+    <div class="grid">
+      <div class="card">
+        <div class="muted">Now serving</div>
+        <div id="nowServing" class="big">—</div>
+      </div>
+      <div class="card">
+        <div class="muted">Next token</div>
+        <div id="nextToken" class="big">—</div>
+      </div>
+      <div class="card">
+        <div class="muted">Queue length</div>
+        <div id="queueLen" class="big">0</div>
+      </div>
+    </div>
+
+    <div class="controls">
+      <button id="btnCallNext">Call Next</button>
+      <button id="btnRefresh" class="secondary">Refresh</button>
+      <button id="btnReset" class="secondary">Reset (danger)</button>
+
+      <div style="margin-left:auto" class="row">
+        <label class="muted">Avg min/token:</label>
+        <input id="avgMinutes" type="number" min="0" step="0.5" style="width:84px" />
+        <button id="btnSaveAvg" class="small secondary">Save</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2 style="margin:0 0 8px 0">Waiting tokens</h2>
+      <table class="tokens-table">
+        <thead><tr><th>#</th><th>Token</th><th>Status</th><th>Time created</th><th></th></tr></thead>
+        <tbody id="tokensTable"><tr><td colspan="5" class="muted">Loading…</td></tr></tbody>
+      </table>
+    </div>
+
+    <div style="margin-top:12px" class="muted">Tip: Open this page on staff machines. Admin settings (avg min) stored in browser.</div>
+  </div>
+
+<script>
+const apiRoot = '';
+async function api(path, opts){ const res = await fetch(apiRoot+path, opts); if(!res.ok) throw new Error(await res.text()); return res.json(); }
+
+let polling = null;
+function startPolling(){ if(polling) return; polling = setInterval(refresh, 2000); }
+function stopPolling(){ if(polling){ clearInterval(polling); polling=null;} }
+
+async function refresh(){
+  try{
+    const st = await api('/current-status');
+    document.getElementById('nowServing').innerText = st.now_serving ?? '—';
+    document.getElementById('nextToken').innerText = st.next_token ?? '—';
+    document.getElementById('queueLen').innerText = st.queue_length ?? 0;
+
+    const tokens = await api('/tokens?status=waiting');
+    const tbody = document.getElementById('tokensTable'); tbody.innerHTML = '';
+    if(tokens.length === 0){
+      tbody.innerHTML = '<tr><td colspan="5" class="muted">No waiting tokens</td></tr>';
+    } else {
+      tokens.forEach((t,i)=>{
+        const tr = document.createElement('tr');
+        tr.innerHTML = `<td>${i+1}</td><td>${t.token_number}</td><td>${t.status}</td><td>${t.time_created}</td><td><button data-token="${t.token_number}" class="small">Call</button></td>`;
+        tbody.appendChild(tr);
+      });
+      tbody.querySelectorAll('button[data-token]').forEach(btn=>{
+        btn.onclick = async ()=>{
+          try{ await api('/admin/call-next', {method:'POST'}); await refresh(); }catch(e){ alert('Call failed: '+e); }
+        };
+      });
+    }
+  }catch(e){
+    console.error('refresh admin failed', e);
+  }
+}
+
+document.getElementById('btnRefresh').onclick = refresh;
+document.getElementById('btnCallNext').onclick = async ()=>{
+  try{ const r = await api('/admin/call-next', {method:'POST'}); alert('Called: ' + (r.called ?? 'none')); await refresh(); }catch(e){ alert('Error: '+e); }
+};
+document.getElementById('btnReset').onclick = async ()=>{
+  if(!confirm('Reset queue? This deletes all tokens.')) return;
+  try{ await api('/admin/reset?confirm=true', {method:'POST'}); alert('Queue reset'); await refresh(); }catch(e){ alert('Reset failed: '+e); }
+};
+
+const avgInput = document.getElementById('avgMinutes');
+const btnSaveAvg = document.getElementById('btnSaveAvg');
+btnSaveAvg.onclick = ()=>{ localStorage.setItem('queue_avg_minutes', avgInput.value||2); alert('Saved'); };
+
+function loadAvg(){ const v = localStorage.getItem('queue_avg_minutes') || '2'; avgInput.value = v; }
+loadAvg();
+startPolling();
+refresh();
+// --- WebSocket client (Admin UI) ---
+let ws = null;
+function startWS(){
+  if(ws && ws.readyState === WebSocket.OPEN) return;
+  const scheme = location.protocol === 'https:' ? 'wss' : 'ws';
+  ws = new WebSocket(`${scheme}://${location.host}/ws`);
+  ws.onopen = () => console.log('WS connected');
+  ws.onmessage = (ev) => {
+    try{
+      const msg = JSON.parse(ev.data);
+      if(msg.type === 'status_update'){
+        console.log('WS update', msg.payload);
+        // simple handling: refresh view
+        refresh();
+        // show small alert for admin
+        const event = msg.payload.event || 'update';
+        const token = msg.payload.token || msg.payload.called || 'none';
+        // use non-blocking visible alert
+        const note = `Event: ${event}  token: ${token}`;
+        console.log(note);
+      }
+    }catch(e){ console.warn('WS parse failed', e); }
+  };
+  ws.onclose = () => { console.log('WS closed, reconnecting in 2s'); setTimeout(startWS,2000); };
+  ws.onerror = (e)=> console.error('WS error', e);
+}
+startWS();
+
+</script>
+</body>
+</html>

@@ -1,0 +1,221 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Queue — Customer View</title>
+  <style>
+    :root{--bg:#071025;--card:#0c1a2b;--accent:#06b6d4;--muted:#9fb0c7;color:#e7f2fb}
+    body{margin:0;font-family:Inter,system-ui,Segoe UI,Roboto,Arial;background:var(--bg);color:var(--accent);display:flex;align-items:center;justify-content:center;min-height:100vh}
+    .wrap{width:100%;max-width:520px;padding:20px}
+    .card{background:var(--card);padding:22px;border-radius:14px;box-shadow:0 8px 30px rgba(2,6,23,.6)}
+    h1{margin:0 0 6px 0;font-size:20px;color:#fff}
+    .big{font-size:68px;font-weight:700;line-height:1;color:var(--accent);text-align:center;margin:8px 0}
+    .muted{color:var(--muted);font-size:14px;text-align:center;margin-bottom:12px}
+    .row{display:flex;gap:8px;align-items:center}
+    input[type=number]{flex:1;padding:12px;border-radius:10px;border:1px solid rgba(255,255,255,.06);background:transparent;color:var(--accent);font-size:16px}
+    button{padding:10px 14px;border-radius:10px;border:0;background:#334155;color:#e7f2fb;font-weight:700;cursor:pointer}
+    .note{color:var(--muted);font-size:13px;text-align:center;margin-top:12px}
+    .eta{font-size:16px;margin-top:6px;color:#d7f7fb;text-align:center}
+    @media(max-width:420px){ .big{font-size:44px} .card{padding:16px} }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="card">
+      <h1>Now Serving</h1>
+      <div id="now" class="big">—</div>
+      <div class="muted">Stay near. We will call your number.</div>
+
+      <div style="height:10px"></div>
+
+<div class="row" style="margin-top:8px">
+  <input id="myToken" type="number" placeholder="Enter your token #" />
+  <button id="btnCheck">Check</button>
+  <button id="btnGetToken" style="margin-left:8px;background:#06b6d4;color:#021025;border-radius:10px;padding:10px 12px;font-weight:700;cursor:pointer">Get Token</button>
+</div>
+
+<div id="result" class="eta"></div>
+<div id="position" class="eta"></div>
+<div id="eta" class="eta"></div>
+<div style="height:10px"></div>
+<!-- service selector -->
+<div style="margin:10px 0;">
+  <label class="muted" style="display:block;margin-bottom:6px">Choose service</label>
+  <select id="serviceSelect" style="width:100%;padding:10px;border-radius:10px;background:transparent;border:1px solid rgba(255,255,255,.05);color:inherit">
+    <option value="haircut">Haircut — 20 min</option>
+    <option value="shave">Shave — 10 min</option>
+    <option value="haircut_shave">Haircut + Shave — 30 min</option>
+    <option value="kids">Kids haircut — 15 min</option>
+    <option value="general">General — 12 min</option>
+  </select>
+</div>
+
+<!-- existing input + buttons (Get Token remains) -->
+<div class="row" style="margin-top:8px">
+  <input id="myToken" type="number" placeholder="Enter your token #" />
+  <button id="btnCheck">Check</button>
+  <button id="btnGetToken" style="margin-left:8px;background:#06b6d4;color:#021025;border-radius:10px;padding:10px 12px;font-weight:700;cursor:pointer">Get Token</button>
+</div>
+
+      <div class="row" style="margin-top:8px">
+        <input id="myToken" type="number" placeholder="Enter your token #" />
+        <button id="btnCheck">Check</button>
+      </div>
+
+      <div id="result" class="note">Enter your token and press Check — page auto-refreshes.</div>
+      <div id="eta" class="eta"></div>
+
+      <div style="height:6px"></div>
+      <div style="display:flex;gap:8px;align-items:center;justify-content:center;margin-top:8px">
+        <label class="muted">Avg min/token</label>
+        <input id="avgInput" type="number" value="2" style="width:72px;padding:8px;border-radius:8px;border:1px solid rgba(255,255,255,.04);background:transparent;color:inherit" />
+      </div>
+
+      <div class="note" style="margin-top:8px">Tip: average minutes per token can be adjusted for a better ETA.</div>
+    </div>
+  </div>
+
+<script>
+const apiRoot = '';
+async function api(path, opts){ const res = await fetch(apiRoot+path, opts); if(!res.ok) throw new Error(await res.text()); return res.json(); }
+
+async function refresh(){
+  try{
+    const s = await api('/current-status');
+    document.getElementById('now').innerText = s.now_serving ?? '—';
+
+    const q = document.getElementById('myToken').value;
+    const avgMin = parseFloat(document.getElementById('avgInput').value) || 2;
+
+    if(q){
+      // fetch waiting tokens list and compute position
+      const tokens = await api('/tokens?status=waiting');
+      const idx = tokens.findIndex(t => String(t.token_number) === String(q));
+      if(idx === -1){
+        document.getElementById('result').innerText = 'Not in waiting list';
+        document.getElementById('eta').innerText = '';
+      } else {
+        const pos = idx; // number of people ahead
+        const mins = Math.round(pos * avgMin);
+        const human = mins < 1 ? 'Less than 1 min' : (mins + ' min');
+        document.getElementById('result').innerText = (s.now_serving && Number(s.now_serving) === Number(q)) ? 'Your number is being served!' : ('Position: '+ (pos+1) + ' (ahead: '+ pos +')');
+        document.getElementById('eta').innerText = 'Estimated wait: ' + human;
+      }
+    } else {
+      document.getElementById('result').innerText = 'Enter your token and press Check — page auto-refreshes.';
+      document.getElementById('eta').innerText = '';
+    }
+  }catch(e){
+    console.error('refresh failed', e);
+    document.getElementById('result').innerText = 'Refresh failed — try again';
+  }
+}
+
+document.getElementById('btnCheck').onclick = async ()=>{ await refresh(); };
+setInterval(refresh, 2000);
+refresh();// --- create token by calling POST /new-token ---
+async function createTokenAndShow() {
+  try {
+    const res = await fetch('/new-token', { method: 'POST' });
+    if (!res.ok) {
+      const txt = await res.text();
+      throw new Error(txt || 'Create token failed');
+    }
+    const data = await res.json();
+    const token = data.token_number;
+    const saved = { token_number: token, id: data.id, created_at: new Date().toISOString() };
+    localStorage.setItem('my_queue_token', JSON.stringify(saved));
+
+    document.getElementById('myToken').value = token;
+    document.getElementById('result').innerText = 'Your token: ' + token;
+    document.getElementById('eta').innerText = 'Estimated wait: calculating...';
+async function createTokenAndShow() {
+  try {
+    const service = document.getElementById('serviceSelect').value || 'general';
+    const res = await fetch('/new-token', {
+      method: 'POST',
+      headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({ service })
+    });
+    if (!res.ok) {
+      const txt = await res.text();
+      throw new Error(txt || 'Create token failed');
+    }
+    const data = await res.json();
+    const token = data.token_number;
+    const saved = { token_number: token, id: data.id, created_at: new Date().toISOString(), service };
+    localStorage.setItem('my_queue_token', JSON.stringify(saved));
+
+    document.getElementById('myToken').value = token;
+    document.getElementById('result').innerText = 'Your token: ' + token;
+    const wait = data.estimated_wait_min ?? null;
+    if (wait !== null && wait !== undefined) {
+      document.getElementById('eta').innerText = 'Estimated wait: ' + wait + ' min';
+    } else {
+      document.getElementById('eta').innerText = '';
+    }
+
+    await refresh();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  } catch (err) {
+    alert('Could not create token: ' + (err.message || err));
+  }
+}
+
+    await refresh(); // refresh will compute position/ETA
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  } catch (err) {
+    alert('Could not create token: ' + (err.message || err));
+  }
+}
+
+// Hook buttons (add or replace existing hooks)
+document.getElementById('btnGetToken').onclick = createTokenAndShow;
+document.getElementById('btnCheck').onclick = async () => { await refresh(); };
+
+// restore saved token on page load
+(function restoreToken(){
+  const saved = localStorage.getItem('my_queue_token');
+  if(!saved) return;
+  try{
+    const obj = JSON.parse(saved);
+    if(obj && obj.token_number){
+      document.getElementById('myToken').value = obj.token_number;
+      document.getElementById('result').innerText = 'Your token: ' + obj.token_number;
+    }
+  }catch(e){}
+})();
+
+// --- WebSocket client (Customer UI) ---
+let ws_c = null;
+function startWSClient(){
+  if(ws_c && ws_c.readyState === WebSocket.OPEN) return;
+  const scheme = location.protocol === 'https:' ? 'wss' : 'ws';
+  ws_c = new WebSocket(`${scheme}://${location.host}/ws`);
+  ws_c.onopen = ()=> console.log('WS connected (customer)');
+  ws_c.onmessage = (ev)=>{
+    try{
+      const msg = JSON.parse(ev.data);
+      if(msg.type === 'status_update'){
+        // apply a refresh so UI updates immediately
+        refresh();
+        // if it's a call_next and it's your number, show more prominent notice
+        const payload = msg.payload || {};
+        if(payload.event === 'call_next' && payload.called){
+          const my = document.getElementById('myToken').value;
+          if(String(my) === String(payload.called)){
+            alert('Your number is being called: ' + payload.called);
+          }
+        }
+      }
+    }catch(e){console.warn('ws msg parse', e);}
+  };
+  ws_c.onclose = ()=> setTimeout(startWSClient,2000);
+  ws_c.onerror = ()=> console.error('ws error (customer)');
+}
+startWSClient();
+
+</script>
+</body>
+</html>
